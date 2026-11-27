@@ -22,10 +22,6 @@ static DeviceButtons buttonsCfg() { return DeviceButtons{L_BTN, R_BTN, UP_BTN, D
 // Power handler for battery detection
 
 void _setup_gpio() {
-    // INMP441, standard (Philips) I2S
-    bruceConfigPins.mic_bus = {
-        (gpio_num_t)1, (gpio_num_t)10, (gpio_num_t)2, MIC_TYPE_I2S_PHILIPS
-    }; // clk,data,ws,type
     bruceConfigPins.buzzer = 44;
     bruceConfigPins.sys_i2c = {(gpio_num_t)47, (gpio_num_t)48}; // sda, scl
     bruceConfigPins.i2c_bus = {(gpio_num_t)47, (gpio_num_t)48}; // sda, scl (Grove)
@@ -40,38 +36,27 @@ void _setup_gpio() {
     // Board's default/generic SPI bus (used by drivers without their own bus, e.g. RC522-SPI)
     bruceConfigPins.outer_bus = {(gpio_num_t)13, (gpio_num_t)11, (gpio_num_t)12, (gpio_num_t)43};
     bruceConfigPins.PN532_bus = {(gpio_num_t)13, (gpio_num_t)11, (gpio_num_t)12, (gpio_num_t)43};
-    // CC1101/NRF24 share the same SPI bus (sck=13, miso=11, mosi=12)
-    bruceConfigPins.CC1101_bus = {
-        (gpio_num_t)13, (gpio_num_t)11, (gpio_num_t)12, (gpio_num_t)46, (gpio_num_t)9, (gpio_num_t)10
-    }; // sck,miso,mosi,cs,gdo0,gdo2
     bruceConfigPins.NRF24_bus = {
         (gpio_num_t)13, (gpio_num_t)11, (gpio_num_t)12, (gpio_num_t)14, (gpio_num_t)21
     }; // sck,miso,mosi,cs(ss),ce
-    // SDCARD is on its own SPI bus (sck=18, miso=8, mosi=17)
+    // SDCARD shares the SPI bus with the TFT (sck=18, miso=8, mosi=17), own CS
     bruceConfigPins.SDCARD_bus = {
         (gpio_num_t)18, (gpio_num_t)8, (gpio_num_t)17, (gpio_num_t)3
     }; // sck,miso,mosi,cs
 
     hal_buttons_init(buttonsCfg(), 5);
 
-    pinMode(bruceConfigPins.CC1101_bus.cs, OUTPUT);
     pinMode(bruceConfigPins.NRF24_bus.cs, OUTPUT);
     pinMode(bruceConfigPins.SDCARD_bus.cs, OUTPUT);
 
-    digitalWrite(bruceConfigPins.CC1101_bus.cs, HIGH);
     digitalWrite(bruceConfigPins.NRF24_bus.cs, HIGH);
     digitalWrite(bruceConfigPins.SDCARD_bus.cs, HIGH);
-    // Starts SPI instance for CC1101 and NRF24 with CS pins blocking communication at start
+    // CS pins idle HIGH so NRF24 / SD do not listen on the shared SPI bus at start
 
-    bruceConfigPins.rfModule = CC1101_SPI_MODULE;
-    setSysI2CBus(&Wire); // PMU lives on the default Wire object
+    bruceConfigPins.rfModule = M5_RF_MODULE; // no CC1101 on this build
+    setSysI2CBus(&Wire); // PN532 (I2C) lives on the default Wire object
     Wire.setPins(bruceConfigPins.sys_i2c.sda, bruceConfigPins.sys_i2c.scl);
     Wire.begin(bruceConfigPins.sys_i2c.sda, bruceConfigPins.sys_i2c.scl);
-    DevicePmic pmicCfg;
-    pmicCfg.pin_sda = bruceConfigPins.sys_i2c.sda;
-    pmicCfg.pin_scl = bruceConfigPins.sys_i2c.scl;
-    pmicCfg.address = 0x6B; // BQ25896
-    hal_pmic_init(pmicCfg);
 }
 /***************************************************************************************
 ** Function name: _post_setup_gpio()
@@ -79,30 +64,14 @@ void _setup_gpio() {
 ***************************************************************************************/
 void _post_setup_gpio() {
     // Backlight control via PWM (must be after TFT init)
+    // NOTE: the 2.0" GMT020-02 module has no BL pin (backlight always on), so this does nothing visible
     hal_bright_attach(TFT_BL);
     hal_bright_set(TFT_BL, 100); // Full brightness initially
 }
-bool isCharging() {
-    // PPM.disableBatterPowerPath();
-    return hal_pmic_is_charging();
-}
+// TP4056 + DC-DC on this build: no fuel gauge / PMIC, no battery sense pin on the schematic.
+bool isCharging() { return false; }
 
-int getBattery() {
-    int voltage = hal_pmic_get_batt_voltage_mv();
-    int percent = (voltage - 3300) * 100 / (float)(4150 - 3350);
-
-    if (percent < 0) return 1;
-    if (percent > 100) percent = 100;
-
-    if (hal_pmic_is_charging() && percent >= 97) {
-        hal_pmic_disable_bat_load();
-        percent = 95; // estimate still charging
-    }
-
-    if (hal_pmic_is_charge_done()) { percent = 100; }
-
-    return percent;
-}
+int getBattery() { return 0; } // 0 = "no battery info"
 
 /*********************************************************************
 ** Function: setBrightness
@@ -115,7 +84,8 @@ void _setBrightness(uint8_t brightval) { hal_bright_set(TFT_BL, brightval); }
 ** Function: InputHandler
 ** Handles the variables PrevPress, NextPress, SelPress, AnyKeyPress and EscPress
 **********************************************************************/
-void InputHandler(void) { hal_buttons_poll_5(buttonsCfg()); }
+// SELECT: short press = OK, hold 800 ms = Esc (back)
+void InputHandler(void) { hal_buttons_poll_5_esc_hold(buttonsCfg(), 800); }
 
 /*********************************************************************
 ** Function: powerOff
