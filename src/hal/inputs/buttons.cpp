@@ -1,3 +1,4 @@
+
 #include "buttons.h"
 
 #include "core/display.h"
@@ -238,6 +239,68 @@ void hal_buttons_poll_5(const DeviceButtons &cfg) {
         NextPagePress = true;
     }
     if (sel) SelPress = true;
+}
+
+// Same as hal_buttons_poll_5, but SELECT (btn5) does two things:
+//  - short press (released before esc_hold_ms)  -> SelPress (fired on release)
+//  - hold for esc_hold_ms                        -> EscPress (fired once, while still held)
+// L+R together still gives EscPress, like in hal_buttons_poll_5.
+void hal_buttons_poll_5_esc_hold(const DeviceButtons &cfg, uint16_t esc_hold_ms) {
+    static unsigned long tm = 0;
+    static bool selWasDown = false;
+    static bool selEscSent = false;
+    static unsigned long selDownAt = 0;
+
+    // --- SELECT state machine (runs on every call, no 200 ms gate) ---
+    bool sel = pressed(cfg.btn5, cfg.activeHigh);
+    bool selClick = false;
+    bool selHold = false;
+
+    if (sel) {
+        if (!selWasDown) {
+            selWasDown = true;
+            selEscSent = false;
+            selDownAt = millis();
+        } else if (!selEscSent && millis() - selDownAt >= esc_hold_ms) {
+            selEscSent = true;
+            selHold = true;
+        }
+    } else if (selWasDown) {
+        selWasDown = false;
+        if (!selEscSent) selClick = true;
+    }
+
+    // --- Navigation buttons, same 200 ms gate as before ---
+    bool prev = pressed(cfg.btn1, cfg.activeHigh);
+    bool next = pressed(cfg.btn2, cfg.activeHigh);
+    bool up = pressed(cfg.btn3, cfg.activeHigh);
+    bool down = pressed(cfg.btn4, cfg.activeHigh);
+
+    bool navPressed = prev || next || up || down;
+    if (millis() - tm < 200 && !LongPress) navPressed = false;
+
+    if (!(navPressed || selClick || selHold)) return;
+    tm = millis();
+    if (!wakeUpScreen()) AnyKeyPress = true;
+    else return;
+
+    if (selHold || (navPressed && prev && next)) {
+        EscPress = true;
+        return;
+    }
+    if (navPressed) {
+        if (prev) PrevPress = true;
+        if (next) NextPress = true;
+        if (up) {
+            UpPress = true;
+            PrevPagePress = true;
+        }
+        if (down) {
+            DownPress = true;
+            NextPagePress = true;
+        }
+    }
+    if (selClick) SelPress = true;
 }
 
 void hal_buttons_poll_6(const DeviceButtons &cfg, bool esc_on_combo_too) {
