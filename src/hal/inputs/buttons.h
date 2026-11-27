@@ -15,6 +15,9 @@ void hal_buttons_poll_3(const DeviceButtons &cfg);
 
 void hal_buttons_poll_5(const DeviceButtons &cfg);
 
+// 5 buttons, SELECT: short press (release before esc_hold_ms) = SelPress, hold = EscPress
+void hal_buttons_poll_5_esc_hold(const DeviceButtons &cfg, uint16_t esc_hold_ms = 800);
+
 void hal_buttons_poll_6(const DeviceButtons &cfg, bool esc_on_combo_too = false);
 
 #endif
