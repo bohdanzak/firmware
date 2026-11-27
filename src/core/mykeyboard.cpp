@@ -1,3 +1,4 @@
+
 #include "mykeyboard.h"
 #include "core/utils.h"
 #include "core/wifi/webInterface.h"
@@ -1101,6 +1102,10 @@ String generalKeyboard(
                 }
             }
 #elif defined(HAS_5_BUTTONS) // Smoochie and Marauder-Mini
+            if (check(EscPress)) { // SELECT hold (or L+R) = cancel, same as the "Ex" button
+                current_text = "\x1B";
+                break;
+            }
             if (check(SelPress)) {
                 selection_made = true;
             } else {
